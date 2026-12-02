@@ -34,13 +34,14 @@ def fit_duration(x, fs, seconds):
 def hann_cosine(n):
     return signal.windows.hann(2*n -1)[:n]
 
-def crossfade(segments, fs, crossfade_s = 0.2):
-    out = x.copy()
+def crossfade_concat(segments, fs, crossfade_s = 0.2):
+    out = None
     for seg in segments:
         if isinstance(seg,tuple):
             x,xfs = seg
         else: x, xfs = seg, crossfade_s
         x = np.asarray(x, dtype=float)
+        out = x.copy()
         n = int(min(fs*xfs, len(out) // 2, len(x) // 2))
         up = hann_cosine(n)
         out[-n:] = out[-n:] * (1.0 - up) + x[:n] * up
@@ -78,12 +79,26 @@ def apply_gradual_recovery( x, fs=44100, stages=DEFAULT_STAGES, stage_weights=No
     half = int(fade_s * fs / 2)
     for i in range(1, k):
         c = int(edges[i - 1])  # boundary between version i-1 and i
-        lo, hi = max(0, c - half), min(n, c + half)
+        low, high = max(0, c - half), min(n, c + half)
         step = np.zeros(n)
-        step[hi:] = 1.0
-        step[lo:hi] = hann_cosine(hi - lo)
+        step[high:] = 1.0
+        step[low:high] = hann_cosine(high - low)
         out += step * (versions[i] - versions[i - 1])
 
     if dropouts:
-        out = out * masking(n, fs, dropouts)[::-1]  # entry mask played backwards
+        out = out * masking(n, fs, dropouts)[::-1]  #moon entry mask played backwards
     return out
+
+#########(Made by AI to intergrate into main)###########
+# main.ipynb imports this for the final export
+def master_and_save_stereo(x, path, fs=44100, target_peak=0.9):
+    """Remove DC, peak-normalize, duplicate to stereo and write a 16-bit WAV. Returns (N, 2) float array."""
+    x = np.asarray(x, dtype=float)
+    x = x - np.mean(x)
+    peak = np.max(np.abs(x))
+    if peak > 0:
+        x = x * (target_peak / peak)
+    stereo = np.column_stack([x, x])
+    wavfile.write(path, fs, (stereo * 32767).astype(np.int16))
+    return stereo
+############################################################
