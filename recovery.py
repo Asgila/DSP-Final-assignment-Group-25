@@ -1,140 +1,104 @@
-"""Audio I/O, resampling, cross-fading, step-wise recovery, and stereo mastering."""
 
-from math import gcd
 import numpy as np
 import scipy.signal as signal
 from scipy.io import wavfile
+import math
+from blackout import simulate_quantization_reduction  # reused quantization simulation
+from Moon_entry import masking
 
-from blackout import simulate_quantization_reduction
 
+
+def resample(x, fs_in, fs_out):
+    if fs_in == fs_out:
+        return np.asarray(x, dtype=float)
+    gcd = math.gcd(int(fs_in),int(fs_out))
+    return signal.resample_poly(x, int(fs_out) // gcd, int(fs_in) // gcd ) #anti aliasing
 
 def load_audio(path, target_fs=44100):
-    """
-    Load a WAV file, convert to mono float64 in [-1, 1], and resample to target_fs
-    using polyphase anti-aliasing filtering when sample rates differ.
-    """
-    fs_in, data = wavfile.read(path)
-    if np.issubdtype(data.dtype, np.integer):
-        max_int = float(np.iinfo(data.dtype).max)
-        audio = data.astype(np.float64) / max_int
-    else:
-        audio = data.astype(np.float64)
+    fs_in, x = wavfile.read(path)
+    x = x.astype(float)
+    if x.ndim == 2:
+        x = x.mean(axis=1)
+    x = signal.resample_poly(x, target_fs, fs_in)
+    return target_fs, x / np.max(np.abs(x))
 
-    if audio.ndim > 1:
-        audio = audio.mean(axis=1)
-
-    if fs_in != target_fs:
-        g = gcd(int(target_fs), int(fs_in))
-        up = int(target_fs) // g
-        down = int(fs_in) // g
-        audio = signal.resample_poly(audio, up, down)
-
-    return target_fs, audio
-
-
-def fit_duration(x, fs, duration_s, edge_fade_s=0.02):
-    """Trim or repeat-pad an audio clip to exact duration_s with smooth edge fades."""
-    target_n = int(round(duration_s * fs))
+def fit_duration(x, fs, seconds):
+    n = int(round(seconds * fs))
     x = np.asarray(x, dtype=float)
-    if len(x) == 0 or target_n <= 0:
-        return np.zeros(max(0, target_n), dtype=float)
+    if len(x) == 0:
+        return np.zeros(n)
+    if len(x) < n:
+        x = np.tile(x, int(np.ceil(n / len(x))))
+    return x[:n]
 
-    if len(x) < target_n:
-        reps = int(np.ceil(target_n / len(x)))
-        x = np.tile(x, reps)
-    out = x[:target_n].copy()
+def hann_cosine(n):
+    return signal.windows.hann(2*n -1)[:n]
 
-    fade_n = min(int(edge_fade_s * fs), target_n // 4)
-    if fade_n > 0:
-        ramp = 0.5 * (1.0 - np.cos(np.pi * np.arange(fade_n) / fade_n))
-        out[:fade_n] *= ramp
-        out[-fade_n:] *= ramp[::-1]
+def crossfade_concat(segments, fs, crossfade_s = 0.2):
+    out = None
+    for seg in segments:
+        if isinstance(seg,tuple):
+            x,xfs = seg
+        else: x, xfs = seg, crossfade_s
+        x = np.asarray(x, dtype=float)
+        out = x.copy()
+        n = int(min(fs*xfs, len(out) // 2, len(x) // 2))
+        up = hann_cosine(n)
+        out[-n:] = out[-n:] * (1.0 - up) + x[:n] * up
+        out = np.concatenate([out, x[n:]])
     return out
 
-
-def resample_bandwidth_step(x, fs, low_fs):
-    """Downsample to `low_fs` (with anti-aliasing) and upsample back to `fs` to model reduced bandwidth."""
-    if low_fs >= fs:
-        return x.copy()
-    g = gcd(int(low_fs), int(fs))
-    down = signal.resample_poly(x, int(low_fs) // g, int(fs) // g)
-    up = signal.resample_poly(down, int(fs) // g, int(low_fs) // g)
-    if len(up) < len(x):
-        up = np.pad(up, (0, len(x) - len(up)))
-    return up[: len(x)]
+def degrade(x, fs, effect_fs, bits):
+    y = resample(x, fs, effect_fs) if effect_fs < fs else np.asarray(x, dtype=float)
+    if bits is not None and bits < 16:
+        y = simulate_quantization_reduction(y, target_bit_depth=bits)
+    y = resample(y, effect_fs, fs) if effect_fs < fs else y
+    return fit_duration(y, fs, len(x) / fs)  # resample_poly can be off by a sample
 
 
-def crossfade_concat(segments, fs, crossfade_s=0.15):
-    """
-    Concatenate audio segments using raised-cosine (Hann) cross-fades to prevent clicks.
-    Each item in `segments` may be an array or a tuple `(array, fade_in_s)`.
-    """
-    if not segments:
-        return np.zeros(0, dtype=float)
-
-    first = segments[0][0] if isinstance(segments[0], tuple) else segments[0]
-    out = np.asarray(first, dtype=float).copy()
-
-    for item in segments[1:]:
-        if isinstance(item, tuple):
-            seg, xfade_s = item
-        else:
-            seg, xfade_s = item, crossfade_s
-        seg = np.asarray(seg, dtype=float)
-        m = min(int(round(xfade_s * fs)), len(out) // 2, len(seg) // 2)
-        if m > 0:
-            fade_in = 0.5 * (1.0 - np.cos(np.pi * np.arange(m) / m))
-            fade_out = 1.0 - fade_in
-            overlap = out[-m:] * fade_out + seg[:m] * fade_in
-            out = np.concatenate([out[:-m], overlap, seg[m:]])
-        else:
-            out = np.concatenate([out, seg])
-    return out
+DEFAULT_STAGES = [  # (effective sample rate, bit depth)  -> bandwidth = fs / 2
+    (8000, 4),
+    (11025, 6),
+    (16000, 8),
+    (22050, 12),
+]
 
 
-def apply_gradual_recovery(clean_signal, fs=44100, residual_noise=None):
-    """
-    Simulate emerging from the moon shadow: step-wise restoration of bandwidth
-    (via resampling), quantization bit depth, and residual noise attenuation.
-    """
-    x = np.asarray(clean_signal, dtype=float)
+def apply_gradual_recovery( x, fs=44100, stages=DEFAULT_STAGES, stage_weights=None, fade_s=0.35, dropouts=14):
+
+    x = np.asarray(x, dtype=float)
     n = len(x)
-    if residual_noise is None:
-        rng = np.random.default_rng(123)
-        noise = rng.standard_normal(n) * (0.08 * np.sqrt(np.mean(x**2) + 1e-12))
-    else:
-        noise = np.asarray(residual_noise, dtype=float)[:n]
+    versions = [degrade(x, fs, f_eff, b) for f_eff, b in stages] + [x]  # last = clean
 
-    # 4 progressive stages: (fraction, effective_fs, bit_depth, noise_scale)
-    stages = [
-        (0.22, 8000, 4, 0.7),
-        (0.26, 16000, 6, 0.35),
-        (0.26, 22050, 8, 0.12),
-        (0.26, fs, 16, 0.0),
-    ]
+    k = len(versions)
+    if stage_weights is None:
+        stage_weights = [1.0] * (k - 1) + [1.6]
+    edges = np.cumsum(stage_weights) / np.sum(stage_weights) * n  # section end samples
 
-    pieces = []
-    idx = 0
-    for i, (frac, eff_fs, bits, n_scale) in enumerate(stages):
-        end_idx = n if i == len(stages) - 1 else min(n, idx + int(round(frac * n)))
-        chunk = x[idx:end_idx] + n_scale * noise[idx:end_idx]
-        chunk = resample_bandwidth_step(chunk, fs, eff_fs)
-        if bits < 16:
-            chunk = simulate_quantization_reduction(chunk, target_bit_depth=bits)
-        pieces.append(chunk)
-        idx = end_idx
+    out = versions[0].copy()
+    half = int(fade_s * fs / 2)
+    for i in range(1, k):
+        c = int(edges[i - 1])  # boundary between version i-1 and i
+        low, high = max(0, c - half), min(n, c + half)
+        step = np.zeros(n)
+        step[high:] = 1.0
+        step[low:high] = hann_cosine(high - low)
+        out += step * (versions[i] - versions[i - 1])
 
-    return crossfade_concat(pieces, fs=fs, crossfade_s=0.12)[:n]
+    if dropouts:
+        out = out * masking(n, fs, dropouts)[::-1]  #moon entry mask played backwards
+    return out
 
-
-def master_and_save_stereo(mono_track, out_path, fs=44100, target_peak=0.9):
-    """Normalize headroom, duplicate to stereo (2-ch), and export a 16-bit WAV file."""
-    mono = np.asarray(mono_track, dtype=float)
-    peak = np.max(np.abs(mono))
+#########(Made by AI to intergrate into main)###########
+# main.ipynb imports this for the final export
+def master_and_save_stereo(x, path, fs=44100, target_peak=0.9):
+    """Remove DC, peak-normalize, duplicate to stereo and write a 16-bit WAV. Returns (N, 2) float array."""
+    x = np.asarray(x, dtype=float)
+    x = x - np.mean(x)
+    peak = np.max(np.abs(x))
     if peak > 0:
-        mono = target_peak * (mono / peak)
-
-    stereo = np.column_stack([mono, mono])
-    pcm16 = np.clip(stereo * 32767.0, -32768, 32767).astype(np.int16)
-    wavfile.write(out_path, fs, pcm16)
+        x = x * (target_peak / peak)
+    stereo = np.column_stack([x, x])
+    wavfile.write(path, fs, (stereo * 32767).astype(np.int16))
     return stereo
+############################################################
