@@ -19,7 +19,7 @@ def load_audio(path, target_fs=44100):
     x = x.astype(float)
     if x.ndim == 2:
         x = x.mean(axis=1)
-    x = signal.resample_poly(x, target_fs, fs_in)
+    x = resample(x, target_fs, fs_in)
     return target_fs, x / np.max(np.abs(x))
 
 def fit_duration(x, fs, seconds):
@@ -41,8 +41,17 @@ def crossfade_concat(segments, fs, crossfade_s = 0.2):
             x,xfs = seg
         else: x, xfs = seg, crossfade_s
         x = np.asarray(x, dtype=float)
-        out = x.copy()
+
+        # Fix removing the previous parts of the signal 
+        if out is None:
+            out = x.copy()
+            continue
+
         n = int(min(fs*xfs, len(out) // 2, len(x) // 2))
+        if  n<=0:
+            out = np.concatenate([out, x])
+            continue
+
         up = hann_cosine(n)
         out[-n:] = out[-n:] * (1.0 - up) + x[:n] * up
         out = np.concatenate([out, x[n:]])
