@@ -3,7 +3,7 @@ For the final sound, we will piece together snippes of sounds as specified in th
 ### Table A.1: Core requirements and Table A.5
 **Scene element - Audio effect** - DSP technique required
 
-**Camera feed - Visualized ship name:** 
+**Camera feed - Visualized ship name:** - Dmitrii
 
 Fouirer Transform and envelope ekstraktion. like assignment 1. The image should be mirroered. "your screen linked to the outside camera shows the mirror image of your space craft" 
 
@@ -33,7 +33,7 @@ Windowing functions for temporal masking, Pole-zero plot for recursive filter st
 **Complete blackout - 2 seconds of silence:** *Asger Frimor*
 Signal interpolation during dropout, Quantization depth reduction simulation
 
-**Signal return - Gradual restoration to clarity:** - Dmitrii
+**Signal return - Gradual restoration to clarity:** - 
 
 step-wise return to normal. 
 Cross-fade transitions be- tween scenes.  Resampling effects after bandwidth reduction
