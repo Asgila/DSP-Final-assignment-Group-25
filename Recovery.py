@@ -7,8 +7,8 @@ from blackout import simulate_quantization_reduction  # reused quantization simu
 from Moon_entry import masking
 
 
-
-def resample(x, fs_in, fs_out):
+"""Resampling effects after bandwidth reduction"""
+def resample(x, fs_in, fs_out):   
     if fs_in == fs_out:
         return np.asarray(x, dtype=float)
     gcd = math.gcd(int(fs_in),int(fs_out))
@@ -42,6 +42,7 @@ def crossfade_concat(segments, fs, crossfade_s = 0.2):
         else: x, xfs = seg, crossfade_s
         x = np.asarray(x, dtype=float)
 
+        
         if out is None:
             out = x.copy()
             continue
@@ -72,7 +73,7 @@ DEFAULT_STAGES = [  # (effective sample rate, bit depth)  -> bandwidth = fs / 2
 ]
 
 
-def apply_gradual_recovery( x, fs=44100, stages=DEFAULT_STAGES, stage_weights=None, fade_s=0.35, dropouts=14):
+def apply_recovery( x, fs=44100, stages=DEFAULT_STAGES, stage_weights=None, fade_s=0.35, dropouts=14):
 
     x = np.asarray(x, dtype=float)
     n = len(x)
