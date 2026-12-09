@@ -42,7 +42,6 @@ def crossfade_concat(segments, fs, crossfade_s = 0.2):
         else: x, xfs = seg, crossfade_s
         x = np.asarray(x, dtype=float)
 
-        # Fix removing the previous parts of the signal 
         if out is None:
             out = x.copy()
             continue
