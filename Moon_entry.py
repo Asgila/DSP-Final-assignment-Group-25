@@ -43,12 +43,12 @@ def chebychev_filter(cutoff, ripple_db, order, fs):
     #bilinear transform(s to z)
     b, a = signal.bilinear(b_analog, a_analog, fs=fs)
     return b, a #filter coefficents
-def is_stable(a):
-    return np.all(np.abs(np.roots(a))<1.0) #is stable if all poles are inside the unit circle
+def is_stable(a): 
+    return np.all(np.abs(np.roots(a))<1.0) #IIR is stable if all poles are inside the unit circle, this mostly to check for numerical trouble
 
 from blackout import simulate_quantization_reduction #reused function from  blackout will be used to round the signal to 2^bits levels
 
-def dropout(duration,ramp,window_type = 'hann'):
+def dropout(duration,ramp,window_type = 'hann'): #hann is used as it is the simplest choice that reaches 0 and 1 with no slope, it is also alredy used for the welch psd and voice FFT in this project.
     ramp = min(ramp, duration // 2)
     window = signal.windows.get_window(window_type, 2 * ramp, fftbins=False)  # symmetric window
     drop = np.zeros(duration)
@@ -67,7 +67,7 @@ def masking(N,fs,dropouts): #makes dropout with gain at certain points
         start = int(t * fs)
         stop = min(start + duration,N)
         area = dropout(duration,ramp)[:stop -start]
-        mask[start:stop] = np.minimum(mask[start:stop],area) #keeps the deeper one
+        mask[start:stop] = np.minimum(mask[start:stop],area) #keeps the deeper one of the two gains instead of anttenuating twice
     return mask
 
 def moon_shadow(x,fs,dropouts = 16, T = None, bits = bits):
@@ -77,13 +77,13 @@ def moon_shadow(x,fs,dropouts = 16, T = None, bits = bits):
     b, a = chebychev_filter(cutoff * fs, ripple_db, order, fs)
     if not is_stable(a):
         raise RuntimeError("Chebyshev filter is unstable")
-    filtered = signal.filtfilt(b, a, x, axis=0)
+    filtered = signal.filtfilt(b, a, x, axis=0) #filtfilt has zero phase so it is not affected near chebychev cutoff
 
     degraded = filtered if bits is None else simulate_quantization_reduction(filtered, target_bit_depth=bits)
 
     #fade
     t = np.arange(N) /fs #time vector
-    fade = np.clip(t / T,0,1)
+    fade = np.clip(t / T,0,1) #linear crossfade to degraded version
     transition = (1 - fade) * x + fade * degraded
     mask = masking(N,fs,dropouts)
     output = transition * mask
