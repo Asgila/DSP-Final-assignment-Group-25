@@ -5,11 +5,10 @@ The main file, only has the bare minimum of code. For each part every person mak
 The distribution is as follows:
 
 - Asger 1: Tune  + Complete blackout 
-- Asger 2: Bandpass filter 
-- Alexander: Radiation storm (noise) + Moon shadow entry (Chebyshev)
+- Asger 2: Bandpass filter + Radiation storm (noise)
+- Alexander: Moon shadow entry (Chebyshev) + step-wise signal return
 - Dimitri:  Opening transmission, clear radio broadcast, Camera feed (Visualize ship name), 
 
-Up for grabs: step-wise signal return
 
 For more information on what's needed look at ``` Group_deliverables.md```
 
