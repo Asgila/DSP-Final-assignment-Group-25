@@ -11,8 +11,9 @@ from Moon_entry import masking
 def resample(x, fs_in, fs_out):   
     if fs_in == fs_out:
         return np.asarray(x, dtype=float)
-    gcd = math.gcd(int(fs_in),int(fs_out))
-    return signal.resample_poly(x, int(fs_out) // gcd, int(fs_in) // gcd ) #anti aliasing
+    gcd = math.gcd(int(fs_in),int(fs_out)) 
+    return signal.resample_poly(x, int(fs_out) // gcd, int(fs_in) // gcd ) #resample_poly low-passes before reaching 0, so nothing above the new Nyquist aliases back
+
 
 def load_audio(path, target_fs=44100):
     fs_in, x = wavfile.read(path)
@@ -20,18 +21,18 @@ def load_audio(path, target_fs=44100):
     if x.ndim == 2:
         x = x.mean(axis=1)
     x = resample(x, target_fs, fs_in)
-    return target_fs, x / np.max(np.abs(x))
+    return target_fs, x / np.max(np.abs(x)) #peak normalization
 
 def fit_duration(x, fs, seconds):
-    n = int(round(seconds * fs))
+    n = int(round(seconds * fs)) #so it doesnt loose samples to a float error
     x = np.asarray(x, dtype=float)
     if len(x) == 0:
         return np.zeros(n)
     if len(x) < n:
-        x = np.tile(x, int(np.ceil(n / len(x))))
+        x = np.tile(x, int(np.ceil(n / len(x)))) #padding
     return x[:n]
 
-def hann_cosine(n):
+def hann_cosine(n): # same reasoning as in moon entry, rising half of hann 0 to 1 with no slope = no clicks
     return signal.windows.hann(2*n -1)[:n]
 
 def crossfade_concat(segments, fs, crossfade_s = 0.2):
@@ -64,8 +65,8 @@ def degrade(x, fs, effect_fs, bits):
     y = resample(y, effect_fs, fs) if effect_fs < fs else y
     return fit_duration(y, fs, len(x) / fs)  # resample_poly can be off by a sample
 
-
-DEFAULT_STAGES = [  # (effective sample rate, bit depth)  -> bandwidth = fs / 2
+#the 4 bits matches blackout the final sample rate 22050 is equal to the half bandwitdth
+stages = [  #bandwidth = fs / 2
     (8000, 4),
     (11025, 6),
     (16000, 8),
@@ -73,16 +74,16 @@ DEFAULT_STAGES = [  # (effective sample rate, bit depth)  -> bandwidth = fs / 2
 ]
 
 
-def apply_recovery( x, fs=44100, stages=DEFAULT_STAGES, stage_weights=None, fade_s=0.35, dropouts=14):
+def apply_recovery( x, fs=44100, stages=stages, stage_lengths=None, fade_s=0.35, dropouts=14):
 
     x = np.asarray(x, dtype=float)
     n = len(x)
     versions = [degrade(x, fs, f_eff, b) for f_eff, b in stages] + [x]  # last = clean
 
     k = len(versions)
-    if stage_weights is None:
-        stage_weights = [1.0] * (k - 1) + [1.6]
-    edges = np.cumsum(stage_weights) / np.sum(stage_weights) * n  # section end samples
+    if stage_lengths is None: 
+        stage_lengths = [1.0] * (k - 1) + [1.6]
+    edges = np.cumsum(stage_lengths) / np.sum(stage_lengths) * n  # section end samples(set the lengths of the stages) np.cumsum : https://numpy.org/doc/2.5/reference/generated/numpy.cumsum.html
 
     out = versions[0].copy()
     half = int(fade_s * fs / 2)
