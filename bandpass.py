@@ -141,4 +141,7 @@ def apply_anomaly_phase(
         "iir_bandstop": (b_iir_bs, a_iir_bs),
         "fir_bandstop": (b_fir_bs, a_fir_bs),
     }
-    return output, noisy_signal, filters
+    # We want to return the output signal, 
+    # the generated narrowband noise for plotting with welch,
+    # and the filter coefficients to plot and analyse stability.
+    return output, noise, filters # also return the band-stop filter coefficients so they can be plotted.
