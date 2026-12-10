@@ -22,7 +22,7 @@ def simulate_quantization_reduction(signal, original_bit_depth=16, target_bit_de
     # Scale back to original amplitude
     output_signal = dequantized_signal * max_val
 
-    return output_signal
+    return output_signal    
 
 
 

@@ -7,6 +7,11 @@
 This repository contains the complete Digital Signal Processing (DSP) pipeline, modular effect implementations, tests, and generated assets for the *"Andromeda-Bohr-Pauli Zone"* sci-fi audio production assignment. The pipeline assembles a **40–60 second stereo WAV soundtrack** (`final_soundtrack.wav`, 44.1 kHz, 16-bit) simulating spaceship radio communications through multiple space-phenomena phases, along with a visualized spacecraft camera feed (`Spaceship_Image.png`).
 
 ---
+`DSP_final_assignment_G25.pdf` Holds the report
+
+`Video_Presentation.mp4` Holds the video presentation
+
+---
 
 ## Repository Structure
 
@@ -25,6 +30,8 @@ This repository contains the complete Digital Signal Processing (DSP) pipeline, 
 | `final_soundtrack.wav` | Final mastered 44.1 kHz 16-bit stereo soundtrack. |
 
 ---
+
+
 
 ## Audio Pipeline Phases
 

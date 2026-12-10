@@ -57,7 +57,7 @@ def analyze_temporal_properties(signal, fs):
 
     # Applying a low-pass filter to get the envelope
     nyquist = 0.5 * fs
-    cutoff = 10
+    cutoff = 10  
     b, a = butter(1, cutoff / nyquist, btype='low')
     envelope = filtfilt(b, a, rectified_signal)
 
